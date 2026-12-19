@@ -508,6 +508,116 @@ window.addEventListener('resize',()=>{
 
 requestAnimationFrame(animate);
 
+const oldCreateScene = createScene;
+
+createScene = function(){
+ oldCreateScene();
+
+ const finish = new THREE.Group();
+ finish.position.set(0,elevation(length),-length);
+ scene.add(finish);
+
+ for(const x of [-13,13]){
+  const pole = mesh(
+   new THREE.BoxGeometry(0.4,4,0.4),
+   0x1648ad,finish);
+  pole.position.set(x,2,0);
+ }
+
+ const banner = mesh(
+  new THREE.BoxGeometry(26,1,0.3),
+  0x1648ad,finish);
+ banner.position.y=4;
+
+ const canvas=document.createElement('canvas');
+ canvas.width=1024;
+ canvas.height=128;
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle='#1648ad';
+ ctx.fillRect(0,0,1024,128);
+ ctx.fillStyle='white';
+ ctx.font='bold 85px Arial';
+ ctx.textAlign='center';
+ ctx.fillText('FINISH',512,95);
+
+ const sign=new THREE.Mesh(
+  new THREE.PlaneGeometry(25,1),
+  new THREE.MeshBasicMaterial({
+   map:new THREE.CanvasTexture(canvas),
+   side:THREE.DoubleSide
+  })
+ );
+ sign.position.set(0,4,0.2);
+ finish.add(sign);
+
+ const line=mesh(
+  new THREE.BoxGeometry(28,0.05,0.5),
+  0xe52232,finish);
+ line.position.y=0.04;
+};
+
+let resultShown=false;
+
+setInterval(()=>{
+ if(running){
+  resultShown=false;
+  return;
+ }
+
+ if(!scene || distance<length || resultShown)
+  return;
+
+ resultShown=true;
+
+ const target=length/settings[2]+2;
+
+ const rivals=Array.from({length:29},(_,i)=>({
+  name:'Loper '+(i+1),
+  time:target*(0.96+i*0.008)
+ }));
+
+ const player={
+  name:'DEG',
+  time:elapsed+missed*2
+ };
+
+ const results=[...rivals,player]
+ .sort((a,b)=>a.time-b.time);
+
+ const rank=results.indexOf(player)+1;
+
+ const panel=document.createElement('div');
+ panel.style.cssText=
+ 'position:fixed;inset:0;z-index:1000;'+
+ 'background:#10243af5;color:white;'+
+ 'padding:24px;overflow:auto;text-align:center';
+
+ panel.innerHTML=`
+ <h1>RESULTATER</h1>
+ <h3>${$('course').value} - ${$('discipline').value}</h3>
+ <h1>${rank}. PLASS</h1>
+ <h2>${elapsed.toFixed(2)} sek</h2>
+ <p>Portfeil: ${missed}</p>
+ <p>Tidstillegg: ${missed*2} sek</p>
+ <p>Resultattid: ${player.time.toFixed(2)} sek</p>
+ <p>Bak lederen: +${(player.time-results[0].time).toFixed(2)} sek</p>
+ <button id="again">NYTT RENN</button>
+ <h2>RESULTATLISTE</h2>
+ <p>Simulerte konkurrenter</p>
+ ${results.map((r,i)=>`
+ <div style="padding:10px;border-bottom:1px solid #ffffff33;background:${r===player?'#1764ba':'transparent'}">
+ ${i+1}. ${r.name} - ${r.time.toFixed(2)} s
+ </div>`).join('')}
+ `;
+
+ document.body.appendChild(panel);
+
+ document.getElementById('again').onclick=()=>{
+  panel.remove();
+  $('home').click();
+ };
+},100);
+
 }catch(error){
  document.getElementById('loading').textContent=
  '3D-motoren kunne ikke startes: '+error.message;
