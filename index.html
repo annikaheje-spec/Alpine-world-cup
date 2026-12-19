@@ -618,6 +618,310 @@ setInterval(()=>{
  };
 },100);
 
+const originalElevation = elevation;
+const originalGate = createGate;
+const originalScene = createScene;
+const originalSkier = createSkier;
+
+elevation = function(d){
+ if($('course').value !== 'Sölden'){
+  return originalElevation(d);
+ }
+
+ const t = d / length;
+
+ let h;
+
+ if(t < 0.15){
+  h = -d * 0.24;
+ }else if(t < 0.65){
+  h = -length * 0.15 * 0.24
+      -(d-length*0.15)*0.62;
+ }else if(t < 0.80){
+  const u = (t-0.65)/0.15;
+  h = -length*0.346
+      -length*0.15*(0.62*u-0.27*u*u);
+ }else{
+  h = -length*0.3985
+      -(d-length*0.80)*0.08;
+ }
+
+ return h;
+};
+
+createGate = function(d,x,index){
+
+ if($('course').value === 'Sölden'){
+  const amplitude = settings[1]*0.8;
+
+  x = Math.sin(index*2.5)*amplitude
+      +Math.sin(index*0.48)*3;
+ }
+
+ originalGate(d,x,index);
+};
+
+createSkier = function(){
+
+ const group = originalSkier();
+
+ const suit = 0xc5293c;
+ const dark = 0x16243c;
+
+ function oval(x,y,z,sx,sy,sz,color){
+  const part = mesh(
+   new THREE.SphereGeometry(1,24,16),
+   color,group
+  );
+
+  part.position.set(x,y,z);
+  part.scale.set(sx,sy,sz);
+
+  return part;
+ }
+
+ oval(0,0.87,0,0.24,0.19,0.17,dark);
+ oval(0,1.16,-0.19,0.28,0.27,0.18,suit);
+
+ oval(0,1.46,-0.37,
+  0.13,0.085,0.12,0x18202a);
+
+ for(const side of [-1,1]){
+
+  oval(side*0.22,1.23,-0.16,
+   0.12,0.13,0.12,suit);
+
+  oval(side*0.38,0.98,-0.32,
+   0.075,0.075,0.075,suit);
+
+  oval(side*0.40,0.90,-0.58,
+   0.07,0.08,0.08,dark);
+
+  oval(side*0.18,0.45,-0.27,
+   0.10,0.11,0.10,dark);
+
+  const logo = document.createElement('canvas');
+
+  logo.width = 512;
+  logo.height = 64;
+
+  const ctx = logo.getContext('2d');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 48px Arial';
+  ctx.textAlign = 'center';
+
+  ctx.fillText(
+   $('brand').value.toUpperCase(),
+   256,49
+  );
+
+  const decal = new THREE.Mesh(
+   new THREE.PlaneGeometry(0.85,0.085),
+   new THREE.MeshBasicMaterial({
+    map:new THREE.CanvasTexture(logo),
+    transparent:true,
+    depthWrite:false
+   })
+  );
+
+  decal.rotation.x = -Math.PI/2;
+  decal.rotation.z = Math.PI/2;
+  decal.position.set(side*0.18,0.045,-0.68);
+
+  group.add(decal);
+ }
+
+ const bibCanvas = document.createElement('canvas');
+
+ bibCanvas.width = 256;
+ bibCanvas.height = 256;
+
+ const bc = bibCanvas.getContext('2d');
+
+ bc.fillStyle = 'white';
+ bc.fillRect(0,0,256,256);
+
+ bc.fillStyle = '#1648ad';
+ bc.font = 'bold 32px Arial';
+ bc.textAlign = 'center';
+ bc.fillText('WORLD CUP',128,42);
+
+ bc.fillStyle = '#111111';
+ bc.font = 'bold 130px Arial';
+ bc.fillText('7',128,190);
+
+ const number = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.31,0.29),
+  new THREE.MeshBasicMaterial({
+   map:new THREE.CanvasTexture(bibCanvas)
+  })
+ );
+
+ number.position.set(0,1.10,0.105);
+ group.add(number);
+
+ return group;
+};
+
+createScene = function(){
+
+ originalScene();
+
+ if($('course').value !== 'Sölden'){
+  return;
+ }
+
+ scene.background = new THREE.Color(0x80b6df);
+ scene.fog = new THREE.Fog(0xc4deef,180,1000);
+
+ const trees = scene.children.filter(o =>
+  o.isGroup &&
+  Math.abs(o.position.x)>20
+ );
+
+ trees.forEach(tree=>scene.remove(tree));
+
+ const mountainMaterial =
+ new THREE.MeshStandardMaterial({
+  color:0xe1e8ef,
+  roughness:1,
+  flatShading:true
+ });
+
+ for(let i=0;i<22;i++){
+
+  const height = 90+Math.random()*150;
+
+  const mountain = new THREE.Mesh(
+   new THREE.ConeGeometry(
+    80+Math.random()*100,
+    height,
+    7
+   ),
+   mountainMaterial
+  );
+
+  const d = i*length/20;
+
+  mountain.position.set(
+   (i%2===0?-1:1)*(160+Math.random()*180),
+   elevation(d)+height*0.12-50,
+   -d
+  );
+
+  scene.add(mountain);
+ }
+
+ for(let d=0;d<length;d+=4){
+
+  for(const side of [-1,1]){
+
+   const pole = mesh(
+    new THREE.CylinderGeometry(
+     0.025,0.025,1.1,5
+    ),
+    0x2359a9,scene
+   );
+
+   pole.position.set(
+    side*15,
+    elevation(d)+0.55,
+    -d
+   );
+  }
+ }
+
+ for(let d=0;d<length-4;d+=4){
+
+  for(const side of [-1,1]){
+
+   const vertices = new Float32Array([
+    side*15,elevation(d)+0.15,-d,
+    side*15,elevation(d+4)+0.15,-d-4,
+    side*15,elevation(d)+1,-d,
+    side*15,elevation(d+4)+1,-d-4
+   ]);
+
+   const geometry = new THREE.BufferGeometry();
+
+   geometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(vertices,3)
+   );
+
+   geometry.setIndex([0,1,2,2,1,3]);
+
+   const net = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({
+     color:0xe83d35,
+     transparent:true,
+     opacity:0.35,
+     side:THREE.DoubleSide
+    })
+   );
+
+   scene.add(net);
+  }
+ }
+};
+
+let previousDistance = 0;
+let previousLateral = 0;
+let previousFrame = performance.now();
+
+function improveSkiing(now){
+
+ requestAnimationFrame(improveSkiing);
+
+ const dt = Math.max(
+  0.001,
+  Math.min((now-previousFrame)/1000,0.05)
+ );
+
+ previousFrame = now;
+
+ if(!running || !skier){
+  previousDistance = distance;
+  previousLateral = lateral;
+  return;
+ }
+
+ const slope =
+ (elevation(distance)-elevation(distance+1));
+
+ const turn =
+ Math.max(-1,Math.min(1,
+  (lateral-previousLateral)/(dt*8)
+ ));
+
+ skier.rotation.x = -Math.atan(slope);
+ skier.rotation.z = -turn*0.45;
+
+ if($('course').value === 'Sölden'){
+
+  const desiredSpeed =
+   settings[2]*(0.65+slope*0.9);
+
+  speed += (desiredSpeed-speed)*dt*0.8;
+
+  camera.position.y =
+   elevation(distance)+3.4+slope*2;
+
+  camera.lookAt(
+   lateral*0.85,
+   elevation(distance+18)+1.2,
+   -distance-18
+  );
+ }
+
+ previousDistance = distance;
+ previousLateral = lateral;
+}
+
+requestAnimationFrame(improveSkiing);
+
 }catch(error){
  document.getElementById('loading').textContent=
  '3D-motoren kunne ikke startes: '+error.message;
