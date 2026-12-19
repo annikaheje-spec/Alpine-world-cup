@@ -1,0 +1,518 @@
+
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alpine World Cup 3D</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#14283e;color:white;font-family:Arial,sans-serif;overflow:hidden}
+#menu{position:absolute;inset:0;z-index:10;padding:25px;background:linear-gradient(145deg,#416e91,#10243a);overflow:auto}
+select,button{font-size:16px;padding:13px;border:0;border-radius:8px}
+select{display:block;width:100%;margin:8px 0 20px}
+button{background:#e4f1ff;color:#10243a;font-weight:bold;touch-action:none}
+#start{width:100%}
+#hud{display:none;position:absolute;top:12px;left:12px;right:12px;background:#10243acc;padding:12px;border-radius:10px;z-index:3}
+#controls{display:none;position:absolute;bottom:15px;left:12px;right:12px;justify-content:space-between;gap:8px;z-index:3}
+canvas{display:block}
+</style>
+</head>
+<body>
+
+<div id="menu">
+<h1>ALPINE WORLD CUP 3D</h1>
+<p>World Cup Racing</p>
+
+<label>Disiplin</label>
+<select id="discipline">
+<option value="SL">Slalåm</option>
+<option value="GS">Storslalåm</option>
+<option value="SG">Super-G</option>
+<option value="DH">Utfor</option>
+</select>
+
+<label>Skimerke</label>
+<select id="brand">
+<option>Dynastar</option>
+<option>Rossignol</option>
+<option>Head</option>
+<option>Atomic</option>
+</select>
+
+<label>Bakke</label>
+<select id="course">
+<option>Kvitfjell</option>
+<option>Wengen</option>
+<option>Kitzbühel</option>
+<option>Sölden</option>
+<option>Schladming</option>
+</select>
+
+<button id="start" disabled>Laster 3D-motor...</button>
+<p id="loading"></p>
+</div>
+
+<div id="hud">
+<div id="info"></div>
+<div id="stats"></div>
+<div id="sensor"></div>
+</div>
+
+<div id="controls">
+<button id="left">←</button>
+<button id="calibrate">Kalibrer</button>
+<button id="home">Meny</button>
+<button id="right">→</button>
+</div>
+
+<script type="module">
+
+try {
+
+const THREE = await import(
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'
+);
+
+const $ = id => document.getElementById(id);
+
+let scene,camera,renderer,skier;
+let running=false;
+let speed=0,distance=0,lateral=0;
+let tilt=0,neutral=0,raw=0;
+let manual=0,elapsed=0;
+let gates=[],passed=0,missed=0;
+let gateIndex=0;
+let previous=performance.now();
+
+const profiles={
+ Kvitfjell:[0.29,0.08,0.017],
+ Wengen:[0.24,0.07,0.012],
+ 'Kitzbühel':[0.36,0.12,0.019],
+ 'Sölden':[0.33,0.09,0.015],
+ Schladming:[0.32,0.06,0.025]
+};
+
+const disciplines={
+ SL:[15,4,16,24],
+ GS:[30,6,24,22],
+ SG:[55,8,32,20],
+ DH:[90,10,38,18]
+};
+
+const skiColors={
+ Dynastar:0x1466c9,
+ Rossignol:0xd42b38,
+ Head:0xd9ed28,
+ Atomic:0xe33129
+};
+
+let profile,settings,length;
+
+function elevation(d){
+ return -profile[0]*d+
+ profile[1]/profile[2]*
+ Math.sin(d*profile[2]);
+}
+
+function mesh(geometry,color,parent){
+ const material=new THREE.MeshStandardMaterial({
+ color,roughness:0.65
+ });
+ const object=new THREE.Mesh(geometry,material);
+ parent.add(object);
+ return object;
+}
+
+function limb(parent,a,b,radius,color){
+ const A=new THREE.Vector3(...a);
+ const B=new THREE.Vector3(...b);
+ const object=mesh(
+ new THREE.CylinderGeometry(
+ radius,radius,A.distanceTo(B),12),
+ color,parent);
+ object.position.copy(A).add(B).multiplyScalar(0.5);
+ object.quaternion.setFromUnitVectors(
+ new THREE.Vector3(0,1,0),
+ B.sub(A).normalize());
+ return object;
+}
+
+function createSkier(){
+ const group=new THREE.Group();
+ scene.add(group);
+
+ const suit=0xc5293c;
+ const pants=0x203c62;
+
+ const torso=mesh(
+ new THREE.CapsuleGeometry(0.23,0.36,8,16),
+ suit,group);
+ torso.position.set(0,1.05,-0.15);
+ torso.rotation.x=-0.38;
+
+ const helmet=mesh(
+ new THREE.SphereGeometry(0.15,24,16),
+ 0x152b40,group);
+ helmet.position.set(0,1.47,-0.30);
+
+ const bib=mesh(
+ new THREE.BoxGeometry(0.32,0.30,0.035),
+ 0xffffff,group);
+ bib.position.set(0,1.10,0.08);
+
+ for(const side of [-1,1]){
+  const x=side*0.18;
+
+  limb(group,[x,0.85,0],
+  [x,0.45,-0.27],0.105,pants);
+
+  limb(group,[x,0.45,-0.27],
+  [x,0.16,0.04],0.085,pants);
+
+  const boot=mesh(
+  new THREE.BoxGeometry(0.15,0.20,0.30),
+  0xe7eaf0,group);
+  boot.position.set(x,0.13,0);
+
+  const ski=mesh(
+  new THREE.BoxGeometry(0.095,0.035,1.75),
+  skiColors[$('brand').value],group);
+  ski.position.set(x,0.025,-0.20);
+
+  limb(group,[side*0.22,1.22,-0.15],
+  [side*0.38,0.98,-0.32],0.065,suit);
+
+  limb(group,[side*0.38,0.98,-0.32],
+  [side*0.40,0.90,-0.58],0.055,suit);
+
+  limb(group,[side*0.40,0.90,-0.58],
+  [side*0.48,0.04,0.45],0.012,0x777777);
+ }
+ return group;
+}
+
+function createTerrain(){
+ const geometry=new THREE.PlaneGeometry(
+ 180,length+300,60,Math.ceil(length/5)+60);
+
+ geometry.rotateX(-Math.PI/2);
+
+ const p=geometry.attributes.position;
+
+ for(let i=0;i<p.count;i++){
+  const d=-p.getZ(i)+length/2;
+  const x=p.getX(i);
+  const outside=Math.max(0,Math.abs(x)-16);
+  p.setZ(i,-d);
+  p.setY(i,elevation(d)+
+  Math.sin(d*0.04+x*0.08)*outside*0.06);
+ }
+
+ geometry.computeVertexNormals();
+
+ const terrain=mesh(geometry,0xf3f8ff,scene);
+ terrain.material.side=THREE.DoubleSide;
+}
+
+function createTree(x,d){
+ const tree=new THREE.Group();
+ tree.position.set(x,elevation(d),-d);
+ scene.add(tree);
+
+ const trunk=mesh(
+ new THREE.CylinderGeometry(0.12,0.18,2,6),
+ 0x6d5140,tree);
+ trunk.position.y=1;
+
+ for(let j=0;j<3;j++){
+  const leaves=mesh(
+  new THREE.ConeGeometry(1.3-j*0.23,2.5,7),
+  0x245348,tree);
+  leaves.position.y=2+j*1.1;
+ }
+}
+
+function createGate(d,x,index){
+ const color=index%2?0x1759dd:0xe52c38;
+ const width=settings[1];
+
+ for(const side of [-1,1]){
+  const gx=x+side*width/2;
+
+  const pole=mesh(
+  new THREE.CylinderGeometry(
+  0.035,0.035,1.8,8),
+  color,scene);
+
+  pole.position.set(
+  gx,elevation(d)+0.9,-d);
+
+  if($('discipline').value!=='SL'){
+   const outer=gx+side*0.65;
+
+   const pole2=pole.clone();
+   pole2.position.x=outer;
+   scene.add(pole2);
+
+   const flag=mesh(
+   new THREE.BoxGeometry(0.65,0.55,0.025),
+   color,scene);
+
+   flag.position.set(
+   (gx+outer)/2,elevation(d)+1.4,-d);
+  }
+ }
+
+ gates.push({d,x,width});
+}
+
+function createScene(){
+ if(scene){
+  scene.traverse(o=>{
+   if(o.geometry)o.geometry.dispose();
+   if(o.material)o.material.dispose();
+  });
+ }
+
+ scene=new THREE.Scene();
+ scene.background=new THREE.Color(0x9ac7e6);
+ scene.fog=new THREE.Fog(0xc7dfef,80,350);
+
+ camera=new THREE.PerspectiveCamera(
+ 65,innerWidth/innerHeight,0.1,1000);
+
+ scene.add(new THREE.HemisphereLight(
+ 0xffffff,0x7795ac,2.3));
+
+ const sun=new THREE.DirectionalLight(
+ 0xffffff,2.5);
+
+ sun.position.set(-50,100,30);
+ scene.add(sun);
+
+ createTerrain();
+
+ for(let d=0;d<length;d+=12){
+  createTree(-23-Math.random()*10,d);
+  createTree(23+Math.random()*10,d);
+ }
+
+ gates=[];
+
+ for(let i=0;i<settings[3];i++){
+  createGate(35+i*settings[0],
+  (i%2?1:-1)*settings[1]*0.7,i);
+ }
+
+ skier=createSkier();
+}
+
+let sensorReceived=false;
+
+function orientation(e){
+ const angle=screen.orientation?.angle||
+ window.orientation||0;
+
+ raw=Math.abs(angle)===90?
+ (e.beta||0)*(angle===90?1:-1):
+ (e.gamma||0);
+
+ if(!sensorReceived){
+  neutral=raw;
+  sensorReceived=true;
+ }
+
+ tilt=Math.max(-1,Math.min(1,
+ (raw-neutral)/25));
+
+ $('sensor').textContent='Vippestyring aktiv';
+}
+
+async function start(){
+ $('sensor').textContent='Bruk pilene eller vipp mobilen';
+
+ try{
+  if(typeof DeviceOrientationEvent!=='undefined'){
+
+   if(typeof DeviceOrientationEvent.requestPermission
+   ==='function'){
+
+    const permission=await
+    DeviceOrientationEvent.requestPermission();
+
+    if(permission==='granted'){
+     window.addEventListener(
+     'deviceorientation',orientation);
+    }
+
+   }else{
+    window.addEventListener(
+    'deviceorientation',orientation);
+   }
+  }
+ }catch(e){
+  $('sensor').textContent='Bruk pilene';
+ }
+
+ profile=profiles[$('course').value];
+ settings=disciplines[$('discipline').value];
+ length=settings[0]*settings[3]+65;
+
+ speed=4;
+ distance=0;
+ lateral=0;
+ elapsed=0;
+ passed=0;
+ missed=0;
+ gateIndex=0;
+
+ createScene();
+
+ $('menu').style.display='none';
+ $('hud').style.display='block';
+ $('controls').style.display='flex';
+
+ $('info').textContent=
+ $('course').value+' · '+
+ $('discipline').value+' · '+
+ $('brand').value;
+
+ running=true;
+}
+
+function animate(now){
+ requestAnimationFrame(animate);
+
+ const dt=Math.min(
+ (now-previous)/1000,0.04);
+ previous=now;
+
+ if(!scene)return;
+
+ if(running){
+
+  elapsed+=dt;
+  speed+=(settings[2]-speed)*dt*0.4;
+
+  const steering=manual||tilt;
+
+  lateral+=steering*speed*0.36*dt;
+  lateral=Math.max(-14,Math.min(14,lateral));
+
+  distance+=speed*dt;
+
+  skier.position.set(
+  lateral,elevation(distance),-distance);
+
+  skier.rotation.z=-steering*0.42;
+  skier.rotation.y=-steering*0.25;
+
+  while(gateIndex<gates.length&&
+  distance>=gates[gateIndex].d){
+
+   const gate=gates[gateIndex];
+
+   if(Math.abs(lateral-gate.x)<gate.width/2)
+    passed++;
+   else missed++;
+
+   gateIndex++;
+  }
+
+  camera.position.set(
+  lateral*0.85,
+  elevation(distance)+3.1,
+  -distance+6);
+
+  camera.lookAt(
+  lateral*0.75,
+  elevation(distance+12)+0.7,
+  -distance-12);
+
+  $('stats').textContent=
+  elapsed.toFixed(2)+' s | '+
+  Math.round(speed*3.6)+' km/t | '+
+  passed+'/'+gates.length+' porter';
+
+  if(distance>=length){
+   running=false;
+
+   $('stats').textContent=missed?
+   'DSQ – '+missed+' portfeil':
+   'MÅL – '+elapsed.toFixed(2)+' s';
+  }
+ }
+
+ renderer.render(scene,camera);
+}
+
+renderer=new THREE.WebGLRenderer({
+ antialias:true
+});
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.setPixelRatio(
+ Math.min(devicePixelRatio,1.5));
+
+document.body.appendChild(renderer.domElement);
+
+$('start').disabled=false;
+$('start').textContent='START RENN';
+
+$('start').onclick=async()=>{
+ try{
+  await start();
+ }catch(error){
+  $('loading').textContent=error.message;
+ }
+};
+
+$('calibrate').onclick=()=>{
+ neutral=raw;
+ tilt=0;
+};
+
+$('home').onclick=()=>{
+ running=false;
+ $('menu').style.display='block';
+ $('hud').style.display='none';
+ $('controls').style.display='none';
+};
+
+for(const [id,d] of [
+ ['left',-1],['right',1]]){
+
+ $(id).onpointerdown=e=>{
+  e.preventDefault();
+  $(id).setPointerCapture(e.pointerId);
+  manual=d;
+ };
+
+ $(id).onpointerup=
+ $(id).onpointercancel=
+ $(id).onlostpointercapture=()=>{
+  manual=0;
+ };
+}
+
+window.addEventListener('resize',()=>{
+ renderer.setSize(innerWidth,innerHeight);
+
+ if(camera){
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+ }
+});
+
+requestAnimationFrame(animate);
+
+}catch(error){
+ document.getElementById('loading').textContent=
+ '3D-motoren kunne ikke startes: '+error.message;
+}
+
+</script>
+</body>
+</html>
